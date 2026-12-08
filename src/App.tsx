@@ -7,7 +7,9 @@ import {
   changeGameMode,
   createCustomGame,
   createRandomGame,
+  declareConcealedKan,
   discardTile,
+  getKanOptions,
   type GameMode,
   type GameState,
 } from "./game/game";
@@ -16,6 +18,12 @@ import {
   tileName,
   type TileType,
 } from "./game/tiles";
+
+type TileSelection = {
+  source: "hand" | "drawn";
+  handIndex?: number;
+  tile: TileType;
+};
 
 function River({ tiles }: { tiles: TileType[] }) {
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -65,7 +73,13 @@ function WallDisplay({ count }: { count: number }) {
   );
 }
 
-function HintPanel({ analysis }: { analysis: DiscardAnalysis | null }) {
+function HintPanel({
+  analysis,
+  selectedEvaluation,
+}: {
+  analysis: DiscardAnalysis | null;
+  selectedEvaluation: DiscardAnalysis["candidates"][number] | null;
+}) {
   if (!analysis) {
     return null;
   }
@@ -96,6 +110,26 @@ function HintPanel({ analysis }: { analysis: DiscardAnalysis | null }) {
           </span>
         ))}
       </div>
+
+      {selectedEvaluation && (
+        <div className="selected-cut-panel">
+          <div className="selected-cut-heading">
+            <div>
+              <span className="eyebrow">当前选择</span>
+              <strong>当前切法的具体进张</strong>
+            </div>
+            <span className="selected-cut-total">
+              {selectedEvaluation.total} 枚
+            </span>
+          </div>
+          <p className="selected-cut-meta">
+            打 {tileName(selectedEvaluation.discard)} ·{" "}
+            {selectedEvaluation.shanten} 向听
+            {selectedEvaluation.isBest ? " · 并列最优" : ""}
+          </p>
+          <EffectiveTileList tiles={selectedEvaluation.effectiveTiles} />
+        </div>
+      )}
 
       <details className="tile-details">
         <summary>查看各最优切法的具体进张</summary>
@@ -199,7 +233,7 @@ function TrainingPrompt() {
       <span className="training-dot" aria-hidden="true" />
       <div>
         <strong>训练模式</strong>
-        <p>切牌前不显示牌效提示。选定一张牌后再看复盘。</p>
+        <p>切牌前不显示牌效提示。左键可选中查看，右键切出后可看复盘。</p>
       </div>
     </section>
   );
@@ -232,11 +266,29 @@ function GameResult({
             : "牌山已经摸完，本局没有和牌。换一手牌继续练习吧。"}
         </p>
         {won && (
-          <div className="result-hand">
-            {finalHand.map((tile, index) => (
-              <TileFace key={`${index}-${tile}`} tile={tile} size="river" />
-            ))}
-          </div>
+          <>
+            {game.kans.length > 0 && (
+              <div className="result-kans">
+                {game.kans.map((tile, index) => (
+                  <span className="result-kan" key={`${index}-${tile}`}>
+                    <span>暗杠</span>
+                    {Array.from({ length: 4 }, (_, tileIndex) => (
+                      <TileFace
+                        key={tileIndex}
+                        tile={tile}
+                        size="mini"
+                      />
+                    ))}
+                  </span>
+                ))}
+              </div>
+            )}
+            <div className="result-hand">
+              {finalHand.map((tile, index) => (
+                <TileFace key={`${index}-${tile}`} tile={tile} size="river" />
+              ))}
+            </div>
+          </>
         )}
         <div className="result-actions">
           <button type="button" className="primary-button" onClick={onRandomGame}>
@@ -254,6 +306,7 @@ function GameResult({
 export default function App() {
   const [game, setGame] = useState<GameState>(() => createRandomGame("hint"));
   const [customOpen, setCustomOpen] = useState(false);
+  const [selection, setSelection] = useState<TileSelection | null>(null);
 
   const hintAnalysis = useMemo(() => {
     if (
@@ -263,13 +316,37 @@ export default function App() {
     ) {
       return null;
     }
-    return analyzeDiscards([...game.hand, game.drawn], game.river);
-  }, [game.drawn, game.hand, game.mode, game.outcome, game.river]);
+    return analyzeDiscards([...game.hand, game.drawn], game.river, {
+      fixedMelds: game.kans.length,
+      kanTypes: game.kans,
+    });
+  }, [
+    game.drawn,
+    game.hand,
+    game.kans,
+    game.mode,
+    game.outcome,
+    game.river,
+  ]);
+
+  const selectedEvaluation = useMemo(() => {
+    if (!hintAnalysis || !selection) {
+      return null;
+    }
+    return (
+      hintAnalysis.candidates.find(
+        (candidate) => candidate.discard === selection.tile,
+      ) ?? null
+    );
+  }, [hintAnalysis, selection]);
+
+  const kanOptions = useMemo(() => getKanOptions(game), [game]);
 
   const highlightedDiscards = useMemo(
     () => new Set(hintAnalysis?.bestDiscards ?? []),
     [hintAnalysis],
   );
+  const canDiscard = game.outcome === "playing" && game.drawn !== null;
 
   function switchMode(mode: GameMode) {
     setGame((current) => changeGameMode(current, mode));
@@ -277,18 +354,35 @@ export default function App() {
 
   function startRandomGame() {
     setGame((current) => createRandomGame(current.mode));
+    setSelection(null);
   }
 
   function startCustomGame(hand: TileType[]) {
     setGame((current) => createCustomGame(hand, current.mode));
+    setSelection(null);
     setCustomOpen(false);
   }
 
   function playDiscard(source: "hand" | "drawn", handIndex?: number) {
     setGame((current) => discardTile(current, source, handIndex));
+    setSelection(null);
   }
 
-  const canDiscard = game.outcome === "playing" && game.drawn !== null;
+  function selectTile(
+    tile: TileType,
+    source: "hand" | "drawn",
+    handIndex?: number,
+  ) {
+    if (!canDiscard) {
+      return;
+    }
+    setSelection({ tile, source, handIndex });
+  }
+
+  function playKan(type: TileType) {
+    setGame((current) => declareConcealedKan(current, type));
+    setSelection(null);
+  }
 
   return (
     <>
@@ -353,13 +447,17 @@ export default function App() {
                         ? "提示中"
                         : "训练中"}
                 </strong>
-                <span>第 {Math.max(1, game.turn)} 巡 · 门清</span>
+                <span>
+                  第 {Math.max(1, game.turn)} 巡 · 门清
+                  {game.kans.length > 0 ? ` · 暗杠 ${game.kans.length}` : ""}
+                </span>
               </div>
             </div>
 
             <div className="rule-notes">
               <span>无赤宝牌</span>
               <span>仅标准牌型</span>
+              <span>支持暗杠</span>
               <span>不计点数</span>
             </div>
 
@@ -382,20 +480,81 @@ export default function App() {
             </div>
 
             <div className="decision-area">
-              {game.mode === "hint" && <HintPanel analysis={hintAnalysis} />}
+              {game.mode === "hint" && (
+                <HintPanel
+                  analysis={hintAnalysis}
+                  selectedEvaluation={selectedEvaluation}
+                />
+              )}
               {game.mode === "training" && <TrainingFeedback game={game} />}
               {game.mode === "training" && !game.feedback && <TrainingPrompt />}
             </div>
 
             <section className="hand-panel" aria-label="你的手牌">
+              {kanOptions.length > 0 && (
+                <div className="kan-action-row" aria-label="可执行暗杠">
+                  <span>可暗杠</span>
+                  {kanOptions.map((tile) => (
+                    <button
+                      type="button"
+                      className="kan-button"
+                      key={tile}
+                      onClick={() => playKan(tile)}
+                    >
+                      <TileFace tile={tile} size="mini" />
+                      <span>杠 {tileName(tile)}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              {game.kans.length > 0 && (
+                <div className="kan-meld-row" aria-label="已经完成的暗杠">
+                  {game.kans.map((tile, index) => (
+                    <span className="kan-meld" key={`${index}-${tile}`}>
+                      <small>暗杠</small>
+                      {Array.from({ length: 4 }, (_, tileIndex) => (
+                        <TileFace key={tileIndex} tile={tile} size="mini" />
+                      ))}
+                    </span>
+                  ))}
+                </div>
+              )}
+
               <div className="hand-heading">
                 <div>
                   <span className="eyebrow">YOUR HAND</span>
                   <strong>你的手牌</strong>
                 </div>
-                <span className="hand-instruction">
-                  {canDiscard ? "点击任意一张牌切出" : game.outcome === "playing" ? "正在摸牌" : "本局结束"}
-                </span>
+                <div className="hand-heading-actions">
+                  <span className="hand-instruction">
+                    {canDiscard
+                      ? (
+                          <>
+                            <span className="desktop-input-hint">
+                              左键选择查看 · 右键切出
+                            </span>
+                            <span className="touch-input-hint">
+                              点按选择 · 用下方按钮切出
+                            </span>
+                          </>
+                        )
+                      : game.outcome === "playing"
+                        ? "正在摸牌"
+                        : "本局结束"}
+                  </span>
+                  {canDiscard && selection && (
+                    <button
+                      type="button"
+                      className="discard-selected-button"
+                      onClick={() =>
+                        playDiscard(selection.source, selection.handIndex)
+                      }
+                    >
+                      切出 {tileName(selection.tile)}
+                    </button>
+                  )}
+                </div>
               </div>
 
               <div className="hand-strip">
@@ -405,11 +564,20 @@ export default function App() {
                       key={`${index}-${tile}`}
                       tile={tile}
                       highlighted={highlightedDiscards.has(tile)}
-                      onClick={
-                        canDiscard ? () => playDiscard("hand", index) : undefined
+                      selected={
+                        selection?.source === "hand" && selection.handIndex === index
+                      }
+                      onClick={() => selectTile(tile, "hand", index)}
+                      onContextMenu={
+                        canDiscard
+                          ? (event) => {
+                              event.preventDefault();
+                              playDiscard("hand", index);
+                            }
+                          : undefined
                       }
                       disabled={!canDiscard}
-                      title={`${tileName(tile)}，点击切出`}
+                      title={`${tileName(tile)}，左键选择，右键切出`}
                     />
                   ))}
                 </div>
@@ -423,11 +591,18 @@ export default function App() {
                       <TileFace
                         tile={game.drawn}
                         highlighted={highlightedDiscards.has(game.drawn)}
-                        onClick={
-                          canDiscard ? () => playDiscard("drawn") : undefined
+                        selected={selection?.source === "drawn"}
+                        onClick={() => selectTile(game.drawn as TileType, "drawn")}
+                        onContextMenu={
+                          canDiscard
+                            ? (event) => {
+                                event.preventDefault();
+                                playDiscard("drawn");
+                              }
+                            : undefined
                         }
                         disabled={!canDiscard}
-                        title={`刚摸到${tileName(game.drawn)}，点击切出`}
+                        title={`刚摸到${tileName(game.drawn)}，左键选择，右键切出`}
                         className="drawn-tile"
                       />
                     </>

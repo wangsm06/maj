@@ -21,6 +21,13 @@ describe("standard hand shanten", () => {
     expect(calculateTileShanten(hand)).toBe(0);
   });
 
+  it("accounts for an existing concealed kan as one completed meld", () => {
+    const concealed = tiles("123m456p789s11z");
+    expect(concealed).toHaveLength(11);
+    expect(isStandardWinningHand(concealed, 1)).toBe(true);
+    expect(calculateTileShanten(concealed, 1)).toBe(-1);
+  });
+
   it("does not treat seven pairs as a standard-hand win", () => {
     const sevenPairs = tiles("11223344556677z");
     expect(sevenPairs).toHaveLength(14);

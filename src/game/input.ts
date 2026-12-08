@@ -35,6 +35,8 @@ const CHINESE_SUIT_INDEX: Record<string, number> = {
   条: 18,
 };
 
+export const CUSTOM_HAND_SIZE = 14;
+
 function normalizeInput(input: string): string {
   return input
     .replace(/[０-９]/g, (digit) => String(digit.charCodeAt(0) - 0xff10))
@@ -69,8 +71,10 @@ function addDigitRun(
 }
 
 export function validateCustomHand(tiles: TileType[]): void {
-  if (tiles.length !== 13) {
-    throw new Error(`需要恰好 13 张牌，当前是 ${tiles.length} 张`);
+  if (tiles.length !== CUSTOM_HAND_SIZE) {
+    throw new Error(
+      `需要恰好 ${CUSTOM_HAND_SIZE} 张牌，当前是 ${tiles.length} 张`,
+    );
   }
 
   const counts = createCounts(tiles);
@@ -117,7 +121,7 @@ export function parseTileText(input: string): TileType[] {
       continue;
     }
 
-    throw new Error(`无法识别牌名：“${token}”。可输入如 123m456p789s1122z`);
+    throw new Error(`无法识别牌名：“${token}”。可输入如 123m456p789s1122z1z`);
   }
 
   validateCustomHand(result);

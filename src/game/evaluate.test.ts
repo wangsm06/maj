@@ -26,6 +26,27 @@ describe("effective draws", () => {
     ]);
   });
 
+  it("counts effective draws with one fixed concealed kan", () => {
+    const hand = tiles("123m456p789s1z");
+    const effective = getEffectiveTiles(createCounts(hand), createCounts([]), {
+      fixedMelds: 1,
+      kanTypes: [4],
+    });
+
+    expect(effective).toEqual([{ type: 27, remaining: 3 }]);
+  });
+
+  it("analyzes an eleven-tile concealed hand after one kan", () => {
+    const hand = tiles("123m456p789s12p");
+    const analysis = analyzeDiscards(hand, [], {
+      fixedMelds: 1,
+      kanTypes: [4],
+    });
+
+    expect(analysis.candidates.length).toBeGreaterThan(0);
+    expect(analysis.bestShanten).toBeGreaterThanOrEqual(0);
+  });
+
   it("marks every discard tied for best", () => {
     const hand = tiles("123m456m789m11p23s9m");
     const analysis = analyzeDiscards(hand, []);

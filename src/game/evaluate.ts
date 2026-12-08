@@ -27,30 +27,42 @@ export interface DiscardAnalysis {
   bestTotal: number;
 }
 
+export interface EvaluationContext {
+  fixedMelds?: number;
+  kanTypes?: TileType[];
+}
+
 function availableCopies(
   type: TileType,
   handCounts: number[],
-  riverCounts: number[],
+  visibleCounts: number[],
 ): number {
-  return Math.max(0, TILE_COPIES - handCounts[type] - riverCounts[type]);
+  return Math.max(0, TILE_COPIES - handCounts[type] - visibleCounts[type]);
 }
 
 export function getEffectiveTiles(
-  hand13Counts: number[],
+  concealedCounts: number[],
   riverCounts: number[],
+  context: EvaluationContext = {},
 ): EffectiveTile[] {
-  const baseShanten = calculateStandardShanten(hand13Counts);
+  const fixedMelds = context.fixedMelds ?? 0;
+  const visibleCounts = [...riverCounts];
+  for (const type of context.kanTypes ?? []) {
+    visibleCounts[type] += TILE_COPIES;
+  }
+
+  const baseShanten = calculateStandardShanten(concealedCounts, fixedMelds);
   const effective: EffectiveTile[] = [];
 
   for (let type = 0; type < TILE_TYPE_COUNT; type += 1) {
-    const remaining = availableCopies(type, hand13Counts, riverCounts);
+    const remaining = availableCopies(type, concealedCounts, visibleCounts);
     if (remaining === 0) {
       continue;
     }
 
-    hand13Counts[type] += 1;
-    const drawShanten = calculateStandardShanten(hand13Counts);
-    hand13Counts[type] -= 1;
+    concealedCounts[type] += 1;
+    const drawShanten = calculateStandardShanten(concealedCounts, fixedMelds);
+    concealedCounts[type] -= 1;
 
     if (drawShanten < baseShanten) {
       effective.push({ type, remaining });
@@ -61,26 +73,37 @@ export function getEffectiveTiles(
 }
 
 export function analyzeDiscards(
-  hand14: TileType[],
+  concealedHand: TileType[],
   river: TileType[],
+  context: EvaluationContext = {},
 ): DiscardAnalysis {
-  if (hand14.length !== 14) {
-    throw new Error("分析切牌时手牌必须为 14 张");
+  const fixedMelds = context.fixedMelds ?? 0;
+  const expectedCount = 14 - fixedMelds * 3;
+  if (concealedHand.length !== expectedCount) {
+    throw new Error(`分析切牌时手牌必须为 ${expectedCount} 张`);
   }
 
-  const handCounts = createCounts(hand14);
+  const handCounts = createCounts(concealedHand);
   const riverCounts = createCounts(river);
-  const uniqueDiscards = [...new Set(hand14)].sort((left, right) => left - right);
+  const visibleCounts = [...riverCounts];
+  for (const type of context.kanTypes ?? []) {
+    visibleCounts[type] += TILE_COPIES;
+  }
+  const uniqueDiscards = [...new Set(concealedHand)].sort((left, right) => left - right);
 
   const unranked = uniqueDiscards.map<Omit<DiscardEvaluation, "isBest">>((discard) => {
     const remainingHandCounts = [...handCounts];
     remainingHandCounts[discard] -= 1;
 
-    const virtualRiverCounts = [...riverCounts];
-    virtualRiverCounts[discard] += 1;
+    const virtualVisibleCounts = [...visibleCounts];
+    virtualVisibleCounts[discard] += 1;
 
-    const shanten = calculateStandardShanten(remainingHandCounts);
-    const effectiveTiles = getEffectiveTiles(remainingHandCounts, virtualRiverCounts);
+    const shanten = calculateStandardShanten(remainingHandCounts, fixedMelds);
+    const effectiveTiles = getEffectiveTiles(
+      remainingHandCounts,
+      virtualVisibleCounts,
+      { fixedMelds },
+    );
     const total = effectiveTiles.reduce((sum, tile) => sum + tile.remaining, 0);
 
     return {

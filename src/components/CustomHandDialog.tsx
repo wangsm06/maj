@@ -5,7 +5,11 @@ import {
   tileName,
   type TileType,
 } from "../game/tiles";
-import { countSelectedTiles, parseTileText } from "../game/input";
+import {
+  CUSTOM_HAND_SIZE,
+  countSelectedTiles,
+  parseTileText,
+} from "../game/input";
 import { TileFace } from "./TileFace";
 
 interface CustomHandDialogProps {
@@ -34,14 +38,25 @@ export function CustomHandDialog({
   }, [open]);
 
   const counts = useMemo(() => countSelectedTiles(selected), [selected]);
+  const concealedEntries = selected
+    .slice(0, -1)
+    .map((tile, originalIndex) => ({ tile, originalIndex }))
+    .sort(
+      (left, right) =>
+        left.tile - right.tile || left.originalIndex - right.originalIndex,
+    );
+  const drawnEntry =
+    selected.length > 0
+      ? { tile: selected[selected.length - 1], originalIndex: selected.length - 1 }
+      : null;
 
   if (!open) {
     return null;
   }
 
   function addTile(tile: TileType) {
-    if (selected.length >= 13) {
-      setError("已经选满 13 张，请先移除一张");
+    if (selected.length >= CUSTOM_HAND_SIZE) {
+      setError(`已经选满 ${CUSTOM_HAND_SIZE} 张，请先移除一张`);
       return;
     }
     if (counts[tile] >= 4) {
@@ -69,8 +84,8 @@ export function CustomHandDialog({
   }
 
   function startGame() {
-    if (selected.length !== 13) {
-      setError(`需要恰好 13 张牌，当前是 ${selected.length} 张`);
+    if (selected.length !== CUSTOM_HAND_SIZE) {
+      setError(`需要恰好 ${CUSTOM_HAND_SIZE} 张牌，当前是 ${selected.length} 张`);
       return;
     }
     onStart([...selected]);
@@ -111,8 +126,10 @@ export function CustomHandDialog({
         <div className="dialog-section">
           <div className="section-heading">
             <span>点击牌面添加</span>
-            <strong className={selected.length === 13 ? "ready-count" : ""}>
-              已选 {selected.length} / 13
+            <strong
+              className={selected.length === CUSTOM_HAND_SIZE ? "ready-count" : ""}
+            >
+              已选 {selected.length} / {CUSTOM_HAND_SIZE}
             </strong>
           </div>
           <div className="tile-palette">
@@ -143,7 +160,7 @@ export function CustomHandDialog({
 
         <div className="dialog-section selected-section">
           <div className="section-heading">
-            <span>你的 13 张牌</span>
+            <span>你的起始手牌（最后一张视为刚摸到的牌）</span>
             <button
               type="button"
               className="text-button"
@@ -160,21 +177,30 @@ export function CustomHandDialog({
             {selected.length === 0 && (
               <span className="empty-hand-note">从上方牌库选牌，或粘贴牌名</span>
             )}
-            {selected
-              .map((tile, originalIndex) => ({ tile, originalIndex }))
-              .sort(
-                (left, right) =>
-                  left.tile - right.tile || left.originalIndex - right.originalIndex,
-              )
-              .map(({ tile, originalIndex }) => (
-                <TileFace
-                  key={`${tile}-${originalIndex}`}
-                  tile={tile}
-                  size="palette"
-                  title={`移除${TILE_META[tile].name}`}
-                  onClick={() => removeTile(originalIndex)}
-                />
-              ))}
+            {concealedEntries.map(({ tile, originalIndex }) => (
+              <TileFace
+                key={`${tile}-${originalIndex}`}
+                tile={tile}
+                size="palette"
+                title={`移除${TILE_META[tile].name}`}
+                onClick={() => removeTile(originalIndex)}
+              />
+            ))}
+            {drawnEntry && (
+              <>
+                <span className="custom-draw-divider" aria-hidden="true" />
+                <div className="custom-drawn-hand">
+                  <span className="draw-label">摸</span>
+                  <TileFace
+                    key={`${drawnEntry.tile}-${drawnEntry.originalIndex}`}
+                    tile={drawnEntry.tile}
+                    size="palette"
+                    title={`移除刚摸到的${TILE_META[drawnEntry.tile].name}`}
+                    onClick={() => removeTile(drawnEntry.originalIndex)}
+                  />
+                </div>
+              </>
+            )}
           </div>
         </div>
 
@@ -185,7 +211,7 @@ export function CustomHandDialog({
               id="tile-text"
               value={text}
               onChange={(event) => setText(event.target.value)}
-              placeholder="例如 123m456p789s1122z"
+              placeholder="例如 123m456p789s1122z1z"
               spellCheck={false}
               onKeyDown={(event) => {
                 if (event.key === "Enter") {
@@ -198,7 +224,7 @@ export function CustomHandDialog({
             </button>
           </div>
           <p className="field-hint">
-            支持 m/p/s/z 记法，也支持“1万 2万 东 南 白板”等中文牌名。
+            支持 m/p/s/z 记法，也支持“1万 2万 东 南 白板”等中文牌名；最后录入的一张作为摸牌。
           </p>
         </div>
 
@@ -216,7 +242,7 @@ export function CustomHandDialog({
             type="button"
             className="primary-button"
             onClick={startGame}
-            disabled={selected.length !== 13}
+            disabled={selected.length !== CUSTOM_HAND_SIZE}
           >
             用这手牌开始
           </button>

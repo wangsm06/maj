@@ -6,8 +6,10 @@ interface TileFaceProps {
   back?: boolean;
   size?: "normal" | "mini" | "river" | "palette";
   highlighted?: boolean;
+  selected?: boolean;
   dimmed?: boolean;
   onClick?: MouseEventHandler<HTMLButtonElement>;
+  onContextMenu?: MouseEventHandler<HTMLButtonElement>;
   disabled?: boolean;
   title?: string;
   className?: string;
@@ -26,8 +28,10 @@ export function TileFace({
   back = false,
   size = "normal",
   highlighted = false,
+  selected = false,
   dimmed = false,
   onClick,
+  onContextMenu,
   disabled = false,
   title,
   className = "",
@@ -40,6 +44,7 @@ export function TileFace({
     "tile-face",
     sizeClass,
     highlighted ? "is-highlighted" : "",
+    selected ? "is-selected" : "",
     dimmed ? "is-dimmed" : "",
     className,
   ]
@@ -47,7 +52,7 @@ export function TileFace({
     .join(" ");
   const style = spriteStyle(row, column);
 
-  if (onClick) {
+  if (onClick || onContextMenu) {
     return (
       <button
         type="button"
@@ -56,6 +61,7 @@ export function TileFace({
         aria-label={title ?? label}
         title={title ?? label}
         onClick={onClick}
+        onContextMenu={onContextMenu}
         disabled={disabled}
       />
     );

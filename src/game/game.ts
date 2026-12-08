@@ -28,6 +28,7 @@ export interface GameState {
   drawn: TileType | null;
   river: TileType[];
   wall: TileType[];
+  kans: TileType[];
   turn: number;
   outcome: GameOutcome;
   feedback: DiscardFeedback | null;
@@ -45,7 +46,7 @@ function shuffleTilesWithRandom(
   return result;
 }
 
-function drawNext(state: GameState): GameState {
+function drawNext(state: GameState, advanceTurn = true): GameState {
   if (state.outcome !== "playing") {
     return state;
   }
@@ -72,8 +73,10 @@ function drawNext(state: GameState): GameState {
     ...state,
     wall,
     drawn,
-    turn: state.turn + 1,
-    outcome: isStandardWinningHand(completeHand) ? "won" : "playing",
+    turn: advanceTurn ? state.turn + 1 : state.turn,
+    outcome: isStandardWinningHand(completeHand, state.kans.length)
+      ? "won"
+      : "playing",
   };
 }
 
@@ -88,6 +91,7 @@ function startWithHand(
     drawn: null,
     river: [],
     wall,
+    kans: [],
     turn: 0,
     outcome: "playing",
     feedback: null,
@@ -127,7 +131,20 @@ export function createCustomGame(
     }
   }
 
-  return startWithHand(mode, hand, shuffleTilesWithRandom(wall, random));
+  const concealedHand = sortTiles(hand.slice(0, 13));
+  const drawn = hand[13];
+  const state: GameState = {
+    mode,
+    hand: concealedHand,
+    drawn,
+    river: [],
+    wall: shuffleTilesWithRandom(wall, random),
+    kans: [],
+    turn: 1,
+    outcome: isStandardWinningHand([...concealedHand, drawn]) ? "won" : "playing",
+    feedback: null,
+  };
+  return state;
 }
 
 export function discardTile(
@@ -162,7 +179,10 @@ export function discardTile(
   }
 
   const completeHand = [...state.hand, state.drawn];
-  const analysis = analyzeDiscards(completeHand, state.river);
+  const analysis = analyzeDiscards(completeHand, state.river, {
+    fixedMelds: state.kans.length,
+    kanTypes: state.kans,
+  });
   const actual = findEvaluation(analysis, discard);
 
   return drawNext({
@@ -172,6 +192,55 @@ export function discardTile(
     river: [...state.river, discard],
     feedback: { actual, analysis },
   });
+}
+
+export function getKanOptions(state: GameState): TileType[] {
+  if (
+    state.outcome !== "playing" ||
+    state.drawn === null ||
+    state.kans.length >= 4
+  ) {
+    return [];
+  }
+
+  return [...new Set([...state.hand, state.drawn])]
+    .filter(
+      (type) =>
+        state.hand.filter((tile) => tile === type).length +
+          (state.drawn === type ? 1 : 0) ===
+        TILE_COPIES,
+    )
+    .sort((left, right) => left - right);
+}
+
+export function declareConcealedKan(
+  state: GameState,
+  type: TileType,
+): GameState {
+  if (!getKanOptions(state).includes(type)) {
+    return state;
+  }
+
+  const completeHand = [...state.hand, state.drawn as TileType];
+  let removed = 0;
+  const remainingHand = completeHand.filter((tile) => {
+    if (tile === type && removed < TILE_COPIES) {
+      removed += 1;
+      return false;
+    }
+    return true;
+  });
+
+  return drawNext(
+    {
+      ...state,
+      hand: sortTiles(remainingHand),
+      drawn: null,
+      kans: [...state.kans, type],
+      feedback: null,
+    },
+    false,
+  );
 }
 
 export function changeGameMode(state: GameState, mode: GameMode): GameState {

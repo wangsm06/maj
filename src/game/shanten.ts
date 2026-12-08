@@ -48,8 +48,11 @@ function isCompleteMeldShape(counts: number[]): boolean {
   return false;
 }
 
-export function isStandardWinningHand(tiles: TileType[]): boolean {
-  if (tiles.length !== 14) {
+export function isStandardWinningHand(
+  tiles: TileType[],
+  fixedMelds = 0,
+): boolean {
+  if (tiles.length !== 14 - fixedMelds * 3) {
     return false;
   }
 
@@ -75,8 +78,11 @@ export function isStandardWinningHand(tiles: TileType[]): boolean {
  * Standard-hand shanten: only four melds plus one pair is treated as a win.
  * A completed standard hand returns -1, tenpai returns 0.
  */
-export function calculateStandardShanten(countsInput: number[]): number {
-  const cacheKey = countsKey(countsInput);
+export function calculateStandardShanten(
+  countsInput: number[],
+  fixedMelds = 0,
+): number {
+  const cacheKey = `${fixedMelds}|${countsKey(countsInput)}`;
   const cached = shantenCache.get(cacheKey);
   if (cached !== undefined) {
     return cached;
@@ -84,6 +90,7 @@ export function calculateStandardShanten(countsInput: number[]): number {
 
   const counts = [...countsInput];
   const memo = new Map<string, number>();
+  const remainingMeldSlots = Math.max(0, 4 - fixedMelds);
 
   function solve(
     start: number,
@@ -96,8 +103,16 @@ export function calculateStandardShanten(countsInput: number[]): number {
     }
 
     if (start === TILE_TYPE_COUNT) {
-      const usablePartials = Math.min(partials, Math.max(0, 4 - melds));
-      return 8 - melds * 2 - usablePartials - (hasPair ? 1 : 0);
+      const usablePartials = Math.min(
+        partials,
+        Math.max(0, remainingMeldSlots - melds),
+      );
+      return (
+        8 -
+        (fixedMelds + melds) * 2 -
+        usablePartials -
+        (hasPair ? 1 : 0)
+      );
     }
 
     const memoKey = `${countsKey(counts)}|${start}|${melds}|${partials}|${hasPair ? 1 : 0}`;
@@ -115,14 +130,14 @@ export function calculateStandardShanten(countsInput: number[]): number {
     best = Math.min(best, solve(start, melds, partials, hasPair));
     counts[start] += 1;
 
-    if (melds < 4 && counts[start] >= 3) {
+    if (melds < remainingMeldSlots && counts[start] >= 3) {
       counts[start] -= 3;
       best = Math.min(best, solve(start, melds + 1, partials, hasPair));
       counts[start] += 3;
     }
 
     if (
-      melds < 4 &&
+      melds < remainingMeldSlots &&
       isNumeric &&
       rankIndex <= 6 &&
       counts[start + 1] > 0 &&
@@ -143,13 +158,13 @@ export function calculateStandardShanten(countsInput: number[]): number {
       counts[start] += 2;
     }
 
-    if (melds + partials < 4 && counts[start] >= 2) {
+    if (melds + partials < remainingMeldSlots && counts[start] >= 2) {
       counts[start] -= 2;
       best = Math.min(best, solve(start, melds, partials + 1, hasPair));
       counts[start] += 2;
     }
 
-    if (melds + partials < 4 && isNumeric) {
+    if (melds + partials < remainingMeldSlots && isNumeric) {
       if (rankIndex <= 7 && counts[start + 1] > 0) {
         counts[start] -= 1;
         counts[start + 1] -= 1;
@@ -176,6 +191,6 @@ export function calculateStandardShanten(countsInput: number[]): number {
   return shanten;
 }
 
-export function calculateTileShanten(tiles: TileType[]): number {
-  return calculateStandardShanten(createCounts(tiles));
+export function calculateTileShanten(tiles: TileType[], fixedMelds = 0): number {
+  return calculateStandardShanten(createCounts(tiles), fixedMelds);
 }
